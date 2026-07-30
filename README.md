@@ -172,6 +172,18 @@ Presentation mode (larger type, no chrome) and print mode are in the top bar.
 
 ---
 
+## Google Sheets edition
+
+A subset of the terminal — 36 indicators with live ETL, the same analytics and
+traffic lights, a formatted dashboard and hourly auto-refresh — runs entirely
+inside a Google Sheet. See [`apps-script/`](apps-script/README.md) for setup.
+
+It covers the data, analytics and presentation layers; the Next.js interface,
+Postgres vintaging, alerts, calendar, news and AI briefs are not portable to
+Apps Script.
+
+---
+
 ## Deployment
 
 **Vercel** — `vercel.json` configures the Mumbai region, a 15-minute refresh
