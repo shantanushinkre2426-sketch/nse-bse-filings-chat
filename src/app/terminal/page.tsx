@@ -1,0 +1,194 @@
+'use client';
+
+import { RefreshCw, Sparkles } from 'lucide-react';
+import * as React from 'react';
+
+import { PageFrame } from '@/components/layout/shell';
+import { MetricCard, MetricRow } from '@/components/terminal/metric-card';
+import {
+  CardGridSkeleton,
+  ErrorPanel,
+  LastUpdated,
+  PanelSkeleton,
+  RegimeStrip,
+  StalenessNotice,
+  UpcomingPanel,
+} from '@/components/terminal/panels';
+import { Button, Panel, PanelHeader } from '@/components/ui/primitives';
+import { useDailyBrief, useDashboard, usePins, useTogglePin } from '@/hooks/use-terminal';
+import { Markdown } from '@/components/terminal/markdown';
+
+/**
+ * Executive summary — the two-minute read.
+ *
+ * Order is deliberate: regime first (is anything broken?), then the market
+ * snapshot (what has moved since yesterday?), then the seventeen key
+ * indicators, with the calendar and the AI brief in the right rail.
+ */
+export default function ExecutivePage() {
+  const dashboard = useDashboard();
+  const pins = usePins();
+  const togglePin = useTogglePin();
+
+  const pinnedCodes = React.useMemo(
+    () => new Set((pins.data?.cards ?? []).map((c) => c.meta.code)),
+    [pins.data],
+  );
+
+  const handlePin = React.useCallback(
+    (code: string) => togglePin.mutate({ code, pinned: pinnedCodes.has(code) }),
+    [togglePin, pinnedCodes],
+  );
+
+  if (dashboard.isError) {
+    return (
+      <PageFrame title="Executive Summary" subtitle="The state of the Indian economy in one screen">
+        <ErrorPanel
+          message={(dashboard.error as Error).message}
+          onRetry={() => dashboard.refetch()}
+        />
+      </PageFrame>
+    );
+  }
+
+  const data = dashboard.data;
+
+  return (
+    <PageFrame
+      title="Executive Summary"
+      subtitle="The state of the Indian economy in one screen"
+      actions={
+        <>
+          <LastUpdated at={data?.asOf} />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => dashboard.refetch()}
+            disabled={dashboard.isFetching}
+            aria-label="Refresh"
+          >
+            <RefreshCw className={dashboard.isFetching ? 'h-3 w-3 animate-spin' : 'h-3 w-3'} />
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        {data ? <RegimeStrip regime={data.regime} /> : <PanelSkeleton rows={2} />}
+        {data ? <StalenessNotice staleness={data.staleness} /> : null}
+
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="min-w-0 space-y-3">
+            {/* Market snapshot */}
+            <Panel>
+              <PanelHeader
+                title="Markets"
+                subtitle="Benchmarks, the rupee, the curve and the oil price"
+              />
+              <div>
+                {dashboard.isLoading
+                  ? Array.from({ length: 6 }).map((_, i) => (
+                      <div key={i} className="h-8 border-b border-border last:border-b-0" />
+                    ))
+                  : (data?.marketSnapshot ?? []).map((card) => (
+                      <MetricRow key={card.meta.code} card={card} />
+                    ))}
+              </div>
+            </Panel>
+
+            {/* Key indicators */}
+            <section>
+              <div className="mb-2 flex items-baseline justify-between">
+                <h2 className="label-eyebrow">Key indicators</h2>
+                <span className="text-2xs text-muted-foreground">
+                  {data?.cards.length ?? 0} series · click any card for full history
+                </span>
+              </div>
+
+              {dashboard.isLoading ? (
+                <CardGridSkeleton count={12} />
+              ) : (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                  {(data?.cards ?? []).map((card, index) => (
+                    <MetricCard
+                      key={card.meta.code}
+                      card={card}
+                      index={index}
+                      onPin={pins.isError ? undefined : handlePin}
+                      pinned={pinnedCodes.has(card.meta.code)}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+
+          {/* Right rail */}
+          <aside className="space-y-3 xl:sticky xl:top-0 xl:self-start">
+            <DailyBriefPanel />
+            {data ? <UpcomingPanel events={data.upcoming} /> : <PanelSkeleton rows={5} />}
+            <PinnedPanel />
+          </aside>
+        </div>
+      </div>
+    </PageFrame>
+  );
+}
+
+function DailyBriefPanel() {
+  const brief = useDailyBrief();
+
+  return (
+    <Panel>
+      <PanelHeader
+        title="Morning brief"
+        subtitle={
+          brief.data
+            ? brief.data.model === 'deterministic'
+              ? 'Rules-based summary of the terminal’s own data'
+              : `Generated by ${brief.data.model}, grounded on terminal data`
+            : 'Grounded on terminal data'
+        }
+        actions={<Sparkles className="h-3 w-3 text-primary" />}
+      />
+      <div className="max-h-[420px] overflow-y-auto px-3 py-2.5">
+        {brief.isLoading ? (
+          <div className="space-y-1.5">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="h-2 bg-muted/50" style={{ width: `${70 + (i % 3) * 10}%` }} />
+            ))}
+          </div>
+        ) : brief.isError ? (
+          <p className="text-2xs text-muted-foreground">
+            The brief could not be generated. {(brief.error as Error).message}
+          </p>
+        ) : (
+          <Markdown content={brief.data?.body ?? ''} />
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+function PinnedPanel() {
+  const pins = usePins();
+  if (pins.isError) return null;
+
+  const cards = pins.data?.cards ?? [];
+
+  return (
+    <Panel>
+      <PanelHeader title="Pinned" subtitle="Your watchlist" />
+      {cards.length === 0 ? (
+        <p className="px-3 py-5 text-center text-2xs text-muted-foreground">
+          Pin any indicator from its card to keep it here.
+        </p>
+      ) : (
+        <div>
+          {cards.map((card) => (
+            <MetricRow key={card.meta.code} card={card} />
+          ))}
+        </div>
+      )}
+    </Panel>
+  );
+}
