@@ -30,7 +30,8 @@ import math
 import os
 import random
 import time
-from typing import Any, Iterable, Sequence
+from collections.abc import Iterable, Sequence
+from typing import Any
 
 import requests
 
@@ -110,10 +111,7 @@ def normalise(points: Iterable[Point]) -> list[Point]:
 
 def month_end(year: int, month: int) -> str:
     """Last calendar day of a month, as an ISO date."""
-    if month == 12:
-        following = dt.date(year + 1, 1, 1)
-    else:
-        following = dt.date(year, month + 1, 1)
+    following = dt.date(year + 1, 1, 1) if month == 12 else dt.date(year, month + 1, 1)
     return (following - dt.timedelta(days=1)).isoformat()
 
 
@@ -152,7 +150,7 @@ def to_float(value: Any) -> float:
     """Parse the numeric formats Indian agencies publish: ``1,23,456.7``, ``-``, ``(12.3)``."""
     if value is None:
         return float("nan")
-    if isinstance(value, (int, float)):
+    if isinstance(value, int | float):
         return float(value)
 
     text = str(value).strip()
