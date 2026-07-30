@@ -41,6 +41,27 @@ an AI layer grounded strictly on the terminal's own data.
 
 ---
 
+## See it running
+
+**[▶ Deploy your own — one click](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fshantanushinkre2426-sketch%2Fnse-bse-filings-chat%2Ftree%2Fclaude%2Findia-macro-terminal-qlvk5c&project-name=india-macro-terminal&repository-name=india-macro-terminal&env=NEXTAUTH_SECRET&envDescription=Any%20random%20string%20—%20used%20to%20sign%20session%20cookies)**
+
+No database, no API keys, nothing to install. Vercel asks for one value
+(`NEXTAUTH_SECRET` — type any random string), builds it, and gives you a real
+`https://` URL that works on a phone.
+
+Sign in with `analyst@indiamacro.dev` / `terminal`.
+
+That deployment runs in **demo mode**: the full interface — all 16 sections,
+every chart, the analytics workbench — served from the bundled reference
+dataset held in memory. Add a `DATABASE_URL` later to turn on live ETL,
+accounts, alerts and revision history.
+
+> **`http://localhost:3000` below is not a link you can open.** `localhost`
+> means *your own computer*, so it only works after you have started the app
+> there yourself, following the steps in this section.
+
+---
+
 ## Quick start
 
 ### Docker (everything, one command)
@@ -55,7 +76,8 @@ docker compose run --rm terminal npx prisma migrate deploy
 docker compose run --rm terminal npm run db:seed
 ```
 
-Open <http://localhost:3000>. Sign in with `analyst@indiamacro.dev` / `terminal`.
+Then open `http://localhost:3000` **in a browser on that same machine**.
+Sign in with `analyst@indiamacro.dev` / `terminal`.
 
 ### Local development
 
@@ -69,8 +91,12 @@ npm run db:seed               # 198 indicators, ~31k observations, calendar, dem
 npm run dev
 ```
 
-The terminal is fully functional at this point with **no API keys at all** — see
-*Data and provenance* below for what that means.
+Then open `http://localhost:3000` **on that same machine**. The terminal is
+fully functional at this point with **no API keys at all** — see *Data and
+provenance* below for what that means.
+
+Skipping PostgreSQL entirely also works: leave `DATABASE_URL` unset and the app
+starts in demo mode against the bundled dataset.
 
 ---
 
@@ -169,6 +195,18 @@ python python/run.py --list              # registered Python collectors
 | `Esc` | Close overlays |
 
 Presentation mode (larger type, no chrome) and print mode are in the top bar.
+
+---
+
+## Google Sheets edition
+
+A subset of the terminal — 36 indicators with live ETL, the same analytics and
+traffic lights, a formatted dashboard and hourly auto-refresh — runs entirely
+inside a Google Sheet. See [`apps-script/`](apps-script/README.md) for setup.
+
+It covers the data, analytics and presentation layers; the Next.js interface,
+Postgres vintaging, alerts, calendar, news and AI briefs are not portable to
+Apps Script.
 
 ---
 

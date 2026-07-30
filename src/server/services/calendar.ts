@@ -1,7 +1,10 @@
-import type { Prisma } from '@prisma/client';
-
 import { cached, TTL } from '@/lib/cache';
-import { prisma } from '@/lib/db';
+import {
+  findNextReleaseFor,
+  findRecentReleases,
+  findUpcomingReleases,
+  type ReleaseRow,
+} from '@/server/data-source';
 import { UNIT_LABEL } from '@/lib/format';
 import { stableKey } from '@/lib/utils';
 import type { CalendarEvent } from '@/types/api';
@@ -13,22 +16,7 @@ import type { CalendarEvent } from '@/types/api';
  * week" and provides the countdown, consensus and prior print for each event.
  */
 
-function toPayload(row: {
-  id: string;
-  title: string;
-  region: string;
-  scheduledAt: Date;
-  period: string | null;
-  importance: CalendarEvent['importance'];
-  consensus: number | null;
-  previous: number | null;
-  actual: number | null;
-  unitLabel: string | null;
-  sourceName: string | null;
-  sourceUrl: string | null;
-  notes: string | null;
-  indicator: { code: string; unit: keyof typeof UNIT_LABEL } | null;
-}): CalendarEvent {
+function toPayload(row: ReleaseRow): CalendarEvent {
   return {
     id: row.id,
     title: row.title,
@@ -47,23 +35,6 @@ function toPayload(row: {
     released: row.scheduledAt.getTime() <= Date.now(),
   };
 }
-
-const SELECT = {
-  id: true,
-  title: true,
-  region: true,
-  scheduledAt: true,
-  period: true,
-  importance: true,
-  consensus: true,
-  previous: true,
-  actual: true,
-  unitLabel: true,
-  sourceName: true,
-  sourceUrl: true,
-  notes: true,
-  indicator: { select: { code: true, unit: true } },
-} satisfies Prisma.ReleaseEventSelect;
 
 export interface CalendarQuery {
   limit?: number;
@@ -84,44 +55,29 @@ export async function getUpcomingEvents(query: CalendarQuery = {}): Promise<Cale
   })}`;
 
   return cached(key, TTL.macro, async () => {
-    const where: Prisma.ReleaseEventWhereInput = { scheduledAt: { gte: new Date() } };
-    if (query.region) where.region = query.region;
-    if (query.importance?.length) where.importance = { in: query.importance };
-    if (query.days) {
-      where.scheduledAt = {
-        gte: new Date(),
-        lte: new Date(Date.now() + query.days * 86_400_000),
-      };
-    }
-
-    const rows = await prisma.releaseEvent.findMany({
-      where,
-      orderBy: { scheduledAt: 'asc' },
-      take: query.limit ?? 30,
-      select: SELECT,
+    const rows = await findUpcomingReleases({
+      limit: query.limit ?? 30,
+      region: query.region,
+      days: query.days,
     });
-    return rows.map(toPayload);
+
+    const filtered = query.importance?.length
+      ? rows.filter((r) => query.importance!.includes(r.importance))
+      : rows;
+
+    return filtered.map(toPayload);
   });
 }
 
 export async function getRecentEvents(limit = 20): Promise<CalendarEvent[]> {
   return cached(`calendar:recent:${limit}`, TTL.macro, async () => {
-    const rows = await prisma.releaseEvent.findMany({
-      where: { scheduledAt: { lt: new Date() } },
-      orderBy: { scheduledAt: 'desc' },
-      take: limit,
-      select: SELECT,
-    });
+    const rows = await findRecentReleases(limit);
     return rows.map(toPayload);
   });
 }
 
 /** The next occurrence for a specific indicator, used on its detail page. */
 export async function getNextReleaseFor(indicatorCode: string): Promise<CalendarEvent | null> {
-  const row = await prisma.releaseEvent.findFirst({
-    where: { indicator: { code: indicatorCode }, scheduledAt: { gte: new Date() } },
-    orderBy: { scheduledAt: 'asc' },
-    select: SELECT,
-  });
+  const row = await findNextReleaseFor(indicatorCode);
   return row ? toPayload(row) : null;
 }

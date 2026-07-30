@@ -16,7 +16,11 @@ const booleanish = z
 
 const serverSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  DATABASE_URL: z.string().min(1).default('postgresql://postgres:postgres@localhost:5432/india_macro'),
+  /**
+   * Absent means demo mode: the terminal serves the bundled catalogue and
+   * reference dataset from memory, so it deploys with zero configuration.
+   */
+  DATABASE_URL: z.string().optional(),
   REDIS_URL: z.string().optional(),
 
   NEXTAUTH_SECRET: z.string().min(1).default('development-only-secret-change-me'),
@@ -40,6 +44,8 @@ const serverSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   /// Disable all outbound HTTP in the ETL layer (CI, air-gapped demos).
   ETL_OFFLINE: booleanish,
+  /// Force the in-memory dataset even when a database is configured.
+  DEMO_MODE: booleanish,
   /// Seconds between client-side dashboard refetches.
   DASHBOARD_REFRESH_SECONDS: z.coerce.number().int().positive().default(60),
 });

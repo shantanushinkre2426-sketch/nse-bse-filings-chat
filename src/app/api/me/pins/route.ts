@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
+import { isDemoMode } from '@/server/data-source';
 import { getIndicatorCards } from '@/server/services/series';
 import { errorResponse, json, notFound } from '@/server/api-helpers';
 
@@ -14,6 +15,8 @@ const deleteSchema = z.object({ code: z.string().min(1) });
 export async function GET() {
   try {
     const session = await requireSession();
+    // Nothing to persist to without a database; the rail hides itself.
+    if (isDemoMode()) return json({ cards: [], demo: true });
     const pins = await prisma.pinnedIndicator.findMany({
       where: { userId: session.user.id },
       orderBy: { position: 'asc' },
@@ -29,6 +32,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const session = await requireSession();
+    if (isDemoMode()) return json({ error: 'Pinning needs a database' }, { status: 501 });
     const { code } = postSchema.parse(await request.json());
 
     const indicator = await prisma.indicator.findUnique({ where: { code }, select: { id: true } });
@@ -50,6 +54,7 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const session = await requireSession();
+    if (isDemoMode()) return json({ error: 'Pinning needs a database' }, { status: 501 });
     const { code } = deleteSchema.parse(await request.json());
     const result = await prisma.pinnedIndicator.deleteMany({
       where: { userId: session.user.id, indicator: { code } },

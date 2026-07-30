@@ -1,0 +1,5 @@
+# India Macro Terminal is a private analytics deployment, not a public site.
+# Indexing is also disabled at the application level via the Next.js metadata
+# `robots` directive; this file is the belt to that pair of braces.
+User-agent: *
+Disallow: /

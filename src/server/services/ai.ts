@@ -101,31 +101,19 @@ export async function buildContext(): Promise<GroundingContext> {
 export async function buildSeriesContext(codes: string[], points = 24): Promise<string[]> {
   const lines: string[] = [];
 
+  const { findIndicatorByCode, findObservations } = await import('@/server/data-source');
+
   for (const code of codes.slice(0, 6)) {
-    const indicator = await prisma.indicator.findUnique({
-      where: { code },
-      select: { code: true, name: true, unit: true, decimals: true, frequency: true },
-    });
+    const indicator = await findIndicatorByCode(code);
     if (!indicator) continue;
 
-    const rows = await prisma.observation.findMany({
-      where: { indicator: { code } , isForecast: false },
-      orderBy: [{ date: 'desc' }, { vintage: 'desc' }],
-      take: points * 2,
-      select: { date: true, value: true },
-    });
+    const rows = await findObservations(indicator.id, null);
+    const tail = rows.slice(Math.max(0, rows.length - points)).reverse();
 
-    const seen = new Set<string>();
-    const series: string[] = [];
-    for (const row of rows) {
-      const key = isoDate(row.date);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      series.push(
+    const series = tail.map(
+      (row) =>
         `${formatPeriod(row.date, indicator.frequency)}=${formatValue(row.value, indicator.unit, indicator.decimals)}`,
-      );
-      if (series.length >= points) break;
-    }
+    );
 
     lines.push(`${indicator.name} (${indicator.code}), most recent first: ${series.join(', ')}`);
   }
@@ -275,7 +263,10 @@ export async function ask(question: string, extraCodes: string[] = []): Promise<
 export async function getDailyBrief(force = false): Promise<{ title: string; body: string; createdAt: string; model: string }> {
   const refDate = new Date(`${isoDate(new Date())}T00:00:00.000Z`);
 
-  if (!force) {
+  const { isDemoMode } = await import('@/server/data-source');
+  const canPersist = !isDemoMode();
+
+  if (!force && canPersist) {
     const existing = await prisma.aiReport.findUnique({
       where: { kind_refDate: { kind: 'DAILY_BRIEF', refDate } },
     });
@@ -294,6 +285,10 @@ export async function getDailyBrief(force = false): Promise<{ title: string; bod
   );
 
   const title = `India Macro Brief — ${isoDate(new Date())}`;
+
+  if (!canPersist) {
+    return { title, body: result.answer, createdAt: new Date().toISOString(), model: result.model };
+  }
 
   await prisma.aiReport.upsert({
     where: { kind_refDate: { kind: 'DAILY_BRIEF', refDate } },

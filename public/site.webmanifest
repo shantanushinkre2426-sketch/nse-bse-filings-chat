@@ -1,0 +1,10 @@
+{
+  "name": "India Macro Terminal",
+  "short_name": "IMT",
+  "description": "Institutional macroeconomic intelligence for the Indian economy",
+  "start_url": "/terminal",
+  "display": "standalone",
+  "background_color": "#0a0d13",
+  "theme_color": "#0a0d13",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

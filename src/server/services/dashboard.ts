@@ -1,5 +1,5 @@
 import { cached, TTL } from '@/lib/cache';
-import { prisma } from '@/lib/db';
+import { findKeyIndicatorCodes, findKeyIndicatorFreshness } from '@/server/data-source';
 import { codesForSection, SECTION_BY_SLUG, type SectionDef } from '@/lib/sections';
 import type { DashboardPayload, IndicatorCard, SectionPayload, TrafficLight } from '@/types/api';
 
@@ -87,10 +87,7 @@ async function computeStaleness(): Promise<DashboardPayload['staleness']> {
     IRREGULAR: 400,
   };
 
-  const indicators = await prisma.indicator.findMany({
-    where: { isKeyIndicator: true },
-    select: { code: true, shortName: true, frequency: true, lastObservedAt: true },
-  });
+  const indicators = await findKeyIndicatorFreshness();
 
   const now = new Date();
   return indicators
@@ -107,14 +104,10 @@ async function computeStaleness(): Promise<DashboardPayload['staleness']> {
 
 export async function getDashboard(): Promise<DashboardPayload> {
   return cached('board:executive', TTL.board, async () => {
-    const keyIndicators = await prisma.indicator.findMany({
-      where: { isKeyIndicator: true },
-      orderBy: { displayOrder: 'asc' },
-      select: { code: true },
-    });
+    const keyCodes = await findKeyIndicatorCodes();
 
     const [cards, marketSnapshot, upcoming, staleness] = await Promise.all([
-      getIndicatorCards(keyIndicators.map((i) => i.code)),
+      getIndicatorCards(keyCodes),
       getIndicatorCards(MARKET_SNAPSHOT_CODES),
       getUpcomingEvents({ limit: 8 }),
       computeStaleness(),
