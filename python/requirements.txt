@@ -1,0 +1,9 @@
+# Runtime
+requests==2.32.3
+lxml==5.3.0
+pandas==2.2.3
+openpyxl==3.1.5
+
+# Development
+pytest==8.3.4
+ruff==0.8.4

@@ -1,0 +1,150 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The pipeline must never reach the public internet in CI: connectors fall
+  # back to the bundled reference dataset, which is what we want to exercise.
+  ETL_OFFLINE: 'true'
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  node:
+    name: Typecheck, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: india_macro_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/india_macro_test?schema=public
+      REDIS_URL: redis://localhost:6379
+      NEXTAUTH_SECRET: ci-secret-not-used-outside-continuous-integration
+      NEXTAUTH_URL: http://localhost:3000
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Apply migrations
+        run: npx prisma migrate deploy
+
+      - name: Seed reference data
+        run: npm run db:seed
+
+      - name: Build
+        run: npx next build
+
+      - name: ETL smoke test
+        # Offline: every network connector must skip cleanly and fall through to
+        # the bundled dataset without failing the run.
+        run: npm run etl:run
+
+      - name: Boot and probe the server
+        run: |
+          npx next start &
+          SERVER_PID=$!
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:3000/api/health > /dev/null && break
+            sleep 2
+          done
+
+          echo "— health"
+          curl -sf http://localhost:3000/api/health | tee /tmp/health.json
+          node -e "const h=require('/tmp/health.json'); if (h.status!=='ok') { console.error('unhealthy'); process.exit(1); }"
+
+          echo "— dashboard"
+          curl -sf http://localhost:3000/api/dashboard > /tmp/dashboard.json
+          node -e "const d=require('/tmp/dashboard.json'); if (!d.cards?.length) { console.error('empty dashboard'); process.exit(1); }"
+
+          echo "— every section"
+          for slug in growth inflation monetary banking markets fixed-income currency \
+                      external fiscal manufacturing consumption labour housing \
+                      agriculture energy global; do
+            curl -sf "http://localhost:3000/api/sections/$slug" > /dev/null || { echo "section $slug failed"; exit 1; }
+          done
+
+          kill $SERVER_PID
+
+  python:
+    name: Python collectors
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: python/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r python/requirements.txt
+
+      - name: Lint
+        run: ruff check python
+
+      - name: Tests
+        working-directory: python
+        run: python -m pytest tests -q
+
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

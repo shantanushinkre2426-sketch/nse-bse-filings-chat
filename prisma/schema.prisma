@@ -1,0 +1,521 @@
+// India Macro Terminal — data model.
+//
+// The core is a classic time-series warehouse: `Indicator` describes a series,
+// `Observation` holds the points, and `Source` records provenance. Everything
+// else (calendar, alerts, news, AI reports, user state) hangs off that spine.
+//
+// Revisions matter in macro data — CPI and GDP are restated routinely — so
+// observations are vintaged: `(indicatorId, date, vintage)` is the natural key
+// and the latest vintage is the "current" print.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Reference data
+// ---------------------------------------------------------------------------
+
+enum SourceTier {
+  OFFICIAL // RBI, MOSPI, NSO, PIB, SEBI, Ministry of Finance
+  EXCHANGE // NSE, BSE, CCIL, MCX
+  MULTILATERAL // World Bank, IMF, OECD, UN
+  MARKET // Yahoo, Stooq, Alpha Vantage, Trading Economics
+  DERIVED // Computed inside the terminal from other series
+}
+
+model Source {
+  id             String     @id @default(cuid())
+  code           String     @unique // e.g. "RBI_DBIE"
+  name           String
+  shortName      String
+  tier           SourceTier
+  homepage       String?
+  /// Public documentation or dataset landing page for the specific feed.
+  datasetUrl     String?
+  /// Free-text licence / terms note surfaced in the UI attribution block.
+  licence        String?
+  /// Typical publication lag in days, used to compute "next expected release".
+  typicalLagDays Int?
+
+  indicators Indicator[]
+  etlRuns    EtlRun[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tier])
+}
+
+enum Frequency {
+  DAILY
+  WEEKLY
+  FORTNIGHTLY
+  MONTHLY
+  QUARTERLY
+  SEMI_ANNUAL
+  ANNUAL
+  IRREGULAR
+}
+
+enum Category {
+  EXECUTIVE
+  GROWTH
+  INFLATION
+  MONETARY
+  BANKING
+  MARKETS
+  FIXED_INCOME
+  CURRENCY
+  EXTERNAL
+  FISCAL
+  MANUFACTURING
+  CONSUMPTION
+  LABOUR
+  HOUSING
+  AGRICULTURE
+  ENERGY
+  GLOBAL
+}
+
+enum Unit {
+  PERCENT
+  PERCENT_YOY
+  INDEX
+  INR_CRORE
+  INR_LAKH_CRORE
+  USD_BILLION
+  USD_MILLION
+  INR
+  USD
+  BASIS_POINTS
+  RATIO
+  COUNT
+  MILLION_UNITS
+  THOUSAND_UNITS
+  MM // millimetres, for rainfall
+  PERCENT_OF_GDP
+  BBL_PER_DAY
+  MEGAWATT
+  TERAWATT_HOUR
+  TONNES_MILLION
+  POINTS
+}
+
+/// Direction that is economically favourable — drives traffic-light colouring.
+enum Polarity {
+  HIGHER_IS_BETTER
+  LOWER_IS_BETTER
+  NEUTRAL
+}
+
+model Indicator {
+  id          String  @id @default(cuid())
+  /// Stable machine key used across the API and URLs, e.g. "IN.CPI.HEADLINE.YOY".
+  code        String  @unique
+  name        String
+  shortName   String
+  description String?
+  methodology String?
+
+  category    Category
+  /// Secondary grouping inside a section, e.g. "Yield Curve" or "Sectoral GVA".
+  subCategory String?
+
+  unit      Unit
+  frequency Frequency
+  polarity  Polarity  @default(NEUTRAL)
+
+  /// Decimal places for display; macro rates want 2, index levels want 1.
+  decimals Int   @default(2)
+  /// Multiply raw source values by this to reach the stored canonical unit.
+  scale    Float @default(1)
+
+  seasonallyAdjusted Boolean @default(false)
+
+  /// Shown on the executive summary grid.
+  isKeyIndicator Boolean @default(false)
+  displayOrder   Int     @default(1000)
+
+  /// Bands used for the traffic light. Interpreted with `polarity`.
+  thresholdGreen Float?
+  thresholdAmber Float?
+
+  sourceId String
+  source   Source @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+
+  /// Connector that maintains this series, e.g. "world-bank" or "rbi-dbie".
+  connector    String?
+  /// Provider-side identifier the connector uses to fetch this series.
+  providerRef  String?
+  /// Ordered connector codes tried when the primary fails.
+  fallbackRefs String[] @default([])
+
+  /// Denormalised release metadata so cards render without extra joins.
+  lastObservedAt  DateTime?
+  lastRefreshedAt DateTime?
+  nextReleaseAt   DateTime?
+
+  observations Observation[]
+  releases     ReleaseEvent[]
+  alerts       Alert[]
+  pins         PinnedIndicator[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([category, displayOrder])
+  @@index([isKeyIndicator])
+  @@index([connector])
+}
+
+model Observation {
+  id          String    @id @default(cuid())
+  indicatorId String
+  indicator   Indicator @relation(fields: [indicatorId], references: [id], onDelete: Cascade)
+
+  /// Period the observation describes (period-end convention, UTC midnight).
+  date  DateTime @db.Date
+  value Float
+
+  /// Publication date of this print. Later vintages supersede earlier ones.
+  vintage       DateTime @default(now()) @db.Date
+  isForecast    Boolean  @default(false)
+  /// Provisional / advance estimates that the source will revise.
+  isProvisional Boolean  @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@unique([indicatorId, date, vintage])
+  @@index([indicatorId, date(sort: Desc)])
+  @@index([date])
+}
+
+// ---------------------------------------------------------------------------
+// Economic calendar
+// ---------------------------------------------------------------------------
+
+enum ReleaseImportance {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model ReleaseEvent {
+  id     String @id @default(cuid())
+  title  String
+  /// Country/region the event belongs to: "IN", "US", "EU", "CN", "GLOBAL".
+  region String @default("IN")
+
+  indicatorId String?
+  indicator   Indicator? @relation(fields: [indicatorId], references: [id], onDelete: SetNull)
+
+  scheduledAt DateTime
+  /// Reference period the release covers, e.g. "Jun 2026" or "Q1 FY27".
+  period      String?
+  importance  ReleaseImportance @default(MEDIUM)
+
+  consensus Float?
+  previous  Float?
+  actual    Float?
+  unitLabel String?
+
+  sourceName String?
+  sourceUrl  String?
+  notes      String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([scheduledAt])
+  @@index([region, scheduledAt])
+}
+
+// ---------------------------------------------------------------------------
+// ETL observability
+// ---------------------------------------------------------------------------
+
+enum EtlStatus {
+  RUNNING
+  SUCCESS
+  PARTIAL
+  FAILED
+  SKIPPED
+}
+
+model EtlRun {
+  id        String    @id @default(cuid())
+  connector String
+  status    EtlStatus @default(RUNNING)
+
+  sourceId String?
+  source   Source? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  durationMs Int?
+
+  seriesAttempted Int @default(0)
+  seriesSucceeded Int @default(0)
+  rowsWritten     Int @default(0)
+  rowsSkipped     Int @default(0)
+
+  /// Which source actually answered — primary or a named fallback.
+  resolvedVia String?
+  attempts    Int     @default(1)
+  error       String?
+  /// Per-series diagnostics, kept small enough to display in the admin panel.
+  detail      Json?
+
+  @@index([connector, startedAt(sort: Desc)])
+  @@index([status])
+}
+
+// ---------------------------------------------------------------------------
+// News
+// ---------------------------------------------------------------------------
+
+enum NewsCategory {
+  MARKETS
+  ECONOMY
+  POLICY
+  GLOBAL
+  CORPORATE
+  BANKING
+}
+
+model NewsItem {
+  id          String       @id @default(cuid())
+  /// Hash of the canonical URL; keeps re-ingestion idempotent.
+  fingerprint String       @unique
+  headline    String
+  url         String
+  sourceName  String
+  category    NewsCategory
+  publishedAt DateTime
+
+  summary           String?
+  /// -1 (risk-off) .. +1 (risk-on), produced by the AI summariser.
+  sentiment         Float?
+  /// Indicator codes the story is relevant to.
+  relatedIndicators String[] @default([])
+
+  createdAt DateTime @default(now())
+
+  @@index([publishedAt(sort: Desc)])
+  @@index([category, publishedAt(sort: Desc)])
+}
+
+// ---------------------------------------------------------------------------
+// AI output
+// ---------------------------------------------------------------------------
+
+enum ReportKind {
+  DAILY_BRIEF
+  WEEKLY_REVIEW
+  EVENT_NOTE
+  AD_HOC
+}
+
+model AiReport {
+  id        String     @id @default(cuid())
+  kind      ReportKind
+  title     String
+  /// Markdown body rendered in the terminal.
+  body      String
+  /// Indicator codes and values the model was grounded on.
+  context   Json?
+  model     String
+  tokensIn  Int?
+  tokensOut Int?
+  /// Day the report describes, so one brief exists per day.
+  refDate   DateTime   @db.Date
+
+  createdAt DateTime @default(now())
+
+  @@unique([kind, refDate])
+  @@index([createdAt(sort: Desc)])
+}
+
+// ---------------------------------------------------------------------------
+// Users, auth and personalisation
+// ---------------------------------------------------------------------------
+
+enum Role {
+  VIEWER
+  ANALYST
+  ADMIN
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  image         String?
+  emailVerified DateTime?
+  /// bcrypt hash; null for OAuth-only accounts.
+  passwordHash  String?
+  role          Role      @default(ANALYST)
+  organisation  String?
+
+  accounts Account[]
+  sessions Session[]
+  settings UserSettings?
+  alerts   Alert[]
+  pins     PinnedIndicator[]
+  layouts  SavedLayout[]
+
+  lastLoginAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model UserSettings {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  theme          String   @default("dark")
+  density        String   @default("compact") // compact | comfortable
+  defaultRange   String   @default("5Y")
+  /// Section slugs in the user's preferred navigation order.
+  sectionOrder   String[] @default([])
+  numberLocale   String   @default("en-IN")
+  refreshSeconds Int      @default(60)
+  emailDigest    Boolean  @default(false)
+
+  updatedAt DateTime @updatedAt
+}
+
+model PinnedIndicator {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  indicatorId String
+  indicator   Indicator @relation(fields: [indicatorId], references: [id], onDelete: Cascade)
+  position    Int       @default(0)
+  createdAt   DateTime  @default(now())
+
+  @@unique([userId, indicatorId])
+  @@index([userId, position])
+}
+
+model SavedLayout {
+  id        String  @id @default(cuid())
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  /// Serialised board: which panels, in what order, with what ranges.
+  config    Json
+  isDefault Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, name])
+}
+
+// ---------------------------------------------------------------------------
+// Alerting
+// ---------------------------------------------------------------------------
+
+enum AlertOperator {
+  ABOVE
+  BELOW
+  CROSSES_ABOVE
+  CROSSES_BELOW
+  CHANGE_UP_PCT
+  CHANGE_DOWN_PCT
+  ANY_CHANGE
+}
+
+enum AlertStatus {
+  ACTIVE
+  PAUSED
+  TRIGGERED
+}
+
+model Alert {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  indicatorId String
+  indicator   Indicator @relation(fields: [indicatorId], references: [id], onDelete: Cascade)
+
+  name      String
+  operator  AlertOperator
+  threshold Float
+  /// Lookback for CHANGE_* operators, in observations.
+  lookback  Int           @default(1)
+
+  status          AlertStatus @default(ACTIVE)
+  /// Minimum gap between notifications for the same alert.
+  cooldownMinutes Int         @default(720)
+
+  lastTriggeredAt DateTime?
+  lastValue       Float?
+
+  events AlertEvent[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, status])
+  @@index([indicatorId, status])
+}
+
+model AlertEvent {
+  id      String @id @default(cuid())
+  alertId String
+  alert   Alert  @relation(fields: [alertId], references: [id], onDelete: Cascade)
+
+  triggeredAt  DateTime @default(now())
+  value        Float
+  previous     Float?
+  message      String
+  acknowledged Boolean  @default(false)
+
+  @@index([alertId, triggeredAt(sort: Desc)])
+}
