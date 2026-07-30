@@ -13,6 +13,8 @@ export const metadata: Metadata = {
     'Institutional macroeconomic intelligence for the Indian economy — growth, inflation, monetary policy, markets, liquidity, external and fiscal position, tracked in real time.',
   applicationName: 'India Macro Terminal',
   robots: { index: false, follow: false },
+  icons: { icon: [{ url: '/favicon.svg', type: 'image/svg+xml' }] },
+  manifest: '/site.webmanifest',
 };
 
 export const viewport: Viewport = {
