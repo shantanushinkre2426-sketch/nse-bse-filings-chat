@@ -1,7 +1,7 @@
-import type { Frequency, Indicator, Prisma, Source } from '@prisma/client';
+import type { Frequency, Indicator, Source } from '@prisma/client';
 
 import { cached, TTL } from '@/lib/cache';
-import { prisma } from '@/lib/db';
+import { findIndicatorByCode, findObservations, isDemoMode, isReferenceOnly } from '@/server/data-source';
 import { FREQUENCY_LABEL, UNIT_LABEL, UNIT_SUFFIX, formatDelta, formatPercent, formatPeriod, formatValue } from '@/lib/format';
 import {
   applyTransform,
@@ -109,21 +109,12 @@ async function loadPointsUncached(
   indicatorId: string,
   since: Date | null,
 ): Promise<SeriesPoint[]> {
-  const where: Prisma.ObservationWhereInput = { indicatorId };
-  if (since) where.date = { gte: since };
-
-  const rows = await prisma.observation.findMany({
-    where,
-    orderBy: [{ date: 'asc' }, { vintage: 'asc' }],
-    select: { date: true, value: true, isForecast: true },
-  });
-
-  const byDate = new Map<string, SeriesPoint>();
-  for (const row of rows) {
-    const date = isoDate(row.date);
-    byDate.set(date, { date, value: row.value, isForecast: row.isForecast });
-  }
-  return Array.from(byDate.values());
+  const rows = await findObservations(indicatorId, since);
+  return rows.map((row) => ({
+    date: isoDate(row.date),
+    value: row.value,
+    isForecast: row.isForecast,
+  }));
 }
 
 function sinceForRange(range: RangeKey): Date | null {
@@ -134,7 +125,7 @@ function sinceForRange(range: RangeKey): Date | null {
 
 export async function getIndicator(code: string): Promise<IndicatorWithSource | null> {
   const row = await cached(`indicator:${code}`, TTL.reference, async () =>
-    prisma.indicator.findUnique({ where: { code }, include: { source: true } }),
+    findIndicatorByCode(code),
   );
   if (!row) return null;
 
@@ -146,22 +137,6 @@ export async function getIndicator(code: string): Promise<IndicatorWithSource | 
     lastRefreshedAt: row.lastRefreshedAt ? new Date(row.lastRefreshedAt) : null,
     nextReleaseAt: row.nextReleaseAt ? new Date(row.nextReleaseAt) : null,
   };
-}
-
-/** True when the most recent observations were written by the baseline connector. */
-async function isReferenceOnly(indicatorId: string, connector: string | null): Promise<boolean> {
-  // The catalogue records which connector owns the series; `baseline` and
-  // `derived`-on-baseline series are reference data by construction. For live
-  // connectors we check whether the last successful run actually resolved.
-  if (connector === 'baseline') return true;
-  if (!connector) return true;
-
-  const lastGood = await prisma.etlRun.findFirst({
-    where: { connector, status: { in: ['SUCCESS', 'PARTIAL'] } },
-    orderBy: { startedAt: 'desc' },
-    select: { resolvedVia: true },
-  });
-  return !lastGood || lastGood.resolvedVia === 'baseline';
 }
 
 export interface SeriesQuery {
@@ -214,7 +189,7 @@ export async function getSeries(query: SeriesQuery): Promise<SeriesResponse | nu
     }
 
     const stats = summarise(points, indicator.frequency);
-    const referenceData = await isReferenceOnly(indicator.id, indicator.connector);
+    const referenceData = await isReferenceOnly(indicator.connector);
 
     const response: SeriesResponse = {
       meta: toIndicatorMeta(indicator, referenceData),
@@ -253,7 +228,7 @@ export async function getIndicatorCard(code: string): Promise<IndicatorCard | nu
       unitSuffix: UNIT_SUFFIX[indicator.unit],
     });
 
-    const referenceData = await isReferenceOnly(indicator.id, indicator.connector);
+    const referenceData = await isReferenceOnly(indicator.connector);
 
     return {
       meta: toIndicatorMeta(indicator, referenceData),
@@ -286,9 +261,14 @@ export async function getVintages(
   code: string,
   limit = 200,
 ): Promise<{ date: string; vintage: string; value: number }[]> {
+  // Vintages are a database concept: the in-memory dataset holds one print per
+  // period, so there is no revision history to show.
+  if (isDemoMode()) return [];
+
   const indicator = await getIndicator(code);
   if (!indicator) return [];
 
+  const { prisma } = await import('@/lib/db');
   const rows = await prisma.observation.findMany({
     where: { indicatorId: indicator.id },
     orderBy: [{ date: 'desc' }, { vintage: 'desc' }],

@@ -10,6 +10,28 @@ import { env } from './env';
 import { log } from './logger';
 
 /**
+ * Demo mode has no database, so it has no user table. A single read-only
+ * account is accepted instead, and the credentials are printed on the sign-in
+ * page — the deployment holds nothing private, only the bundled dataset.
+ */
+function demoModeEnabled(): boolean {
+  const e = env();
+  return e.DEMO_MODE === true || !e.DATABASE_URL || e.DATABASE_URL.trim() === '';
+}
+
+const DEMO_USER = {
+  id: 'demo-analyst',
+  email: 'analyst@indiamacro.dev',
+  name: 'Demo Analyst',
+  image: null,
+  role: 'VIEWER' as Role,
+  organisation: 'Demo deployment',
+};
+
+/** Password accepted in demo mode. Deliberately not a secret. */
+const DEMO_PASSWORD = 'terminal';
+
+/**
  * Authentication.
  *
  * Credentials-based with bcrypt hashes and JWT sessions. JWT rather than
@@ -44,7 +66,8 @@ declare module 'next-auth/jwt' {
 }
 
 export const authOptions: NextAuthOptions = {
-  adapter: PrismaAdapter(prisma),
+  // The adapter needs a database; demo mode runs on JWTs alone.
+  ...(demoModeEnabled() ? {} : { adapter: PrismaAdapter(prisma) }),
   secret: env().NEXTAUTH_SECRET,
   session: { strategy: 'jwt', maxAge: 12 * 60 * 60 },
   pages: { signIn: '/login', error: '/login' },
@@ -60,6 +83,12 @@ export const authOptions: NextAuthOptions = {
         const email = credentials?.email?.trim().toLowerCase();
         const password = credentials?.password;
         if (!email || !password) return null;
+
+        if (demoModeEnabled()) {
+          if (email === DEMO_USER.email && password === DEMO_PASSWORD) return DEMO_USER;
+          logger.warn({ email }, 'failed demo sign-in attempt');
+          return null;
+        }
 
         const user = await prisma.user.findUnique({
           where: { email },

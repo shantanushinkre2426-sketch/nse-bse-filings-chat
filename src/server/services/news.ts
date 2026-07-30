@@ -172,6 +172,10 @@ export async function refreshNews(): Promise<{ fetched: number; stored: number }
 export async function listNews(
   opts: { category?: NewsCategory; limit?: number; indicatorCode?: string } = {},
 ): Promise<NewsItemPayload[]> {
+  // Headlines are ingested into the database; demo mode has no store for them.
+  const { isDemoMode } = await import('@/server/data-source');
+  if (isDemoMode()) return [];
+
   const key = `news:${opts.category ?? 'all'}:${opts.indicatorCode ?? '-'}:${opts.limit ?? 40}`;
 
   return cached(key, TTL.daily, async () => {

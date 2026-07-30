@@ -3,6 +3,7 @@ import { log } from '@/lib/logger';
 import { evaluateAlerts } from '@/server/services/alerts';
 import { enabledConnectors } from '@/server/etl/registry';
 import { runConnector } from '@/server/etl/pipeline';
+import { isDemoMode } from '@/server/data-source';
 import { assertTriggerAuthorised, errorResponse, json } from '@/server/api-helpers';
 
 export const dynamic = 'force-dynamic';
@@ -21,6 +22,11 @@ const logger = log('cron:refresh');
 export async function GET(request: Request) {
   try {
     assertTriggerAuthorised(request);
+
+    // Demo mode has nowhere to write; the bundled dataset is already loaded.
+    if (isDemoMode()) {
+      return json({ skipped: true, reason: 'demo mode — no database configured' });
+    }
 
     const now = Date.now();
     const due: string[] = [];

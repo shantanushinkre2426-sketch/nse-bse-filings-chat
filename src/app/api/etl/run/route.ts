@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { log } from '@/lib/logger';
 import { runAllConnectors, runConnector } from '@/server/etl/pipeline';
+import { isDemoMode } from '@/server/data-source';
 import { assertTriggerAuthorised, errorResponse, json } from '@/server/api-helpers';
 
 export const dynamic = 'force-dynamic';
@@ -22,6 +23,13 @@ const bodySchema = z.object({
 export async function POST(request: Request) {
   try {
     assertTriggerAuthorised(request);
+
+    if (isDemoMode()) {
+      return json(
+        { error: 'The ETL needs a database. Set DATABASE_URL to enable it.' },
+        { status: 501 },
+      );
+    }
 
     const raw = await request.json().catch(() => ({}));
     const body = bodySchema.parse(raw);

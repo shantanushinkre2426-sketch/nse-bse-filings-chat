@@ -1,8 +1,7 @@
-import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 
 import { cached, TTL } from '@/lib/cache';
-import { prisma } from '@/lib/db';
+import { findCatalogue } from '@/server/data-source';
 import { FREQUENCY_LABEL, UNIT_LABEL } from '@/lib/format';
 import { stableKey } from '@/lib/utils';
 import { errorResponse, json, parseQuery } from '@/server/api-helpers';
@@ -28,34 +27,11 @@ export async function GET(request: Request) {
     const cacheKey = `catalogue:${stableKey({ ...query })}`;
 
     const rows = await cached(cacheKey, TTL.reference, async () => {
-      const where: Prisma.IndicatorWhereInput = {};
-      if (query.category) where.category = query.category as Prisma.IndicatorWhereInput['category'];
-      if (query.key) where.isKeyIndicator = query.key === 'true';
-      if (query.q) {
-        where.OR = [
-          { name: { contains: query.q, mode: 'insensitive' } },
-          { shortName: { contains: query.q, mode: 'insensitive' } },
-          { code: { contains: query.q.toUpperCase() } },
-          { subCategory: { contains: query.q, mode: 'insensitive' } },
-        ];
-      }
-
-      const indicators = await prisma.indicator.findMany({
-        where,
-        orderBy: [{ category: 'asc' }, { displayOrder: 'asc' }],
-        take: query.limit,
-        select: {
-          code: true,
-          name: true,
-          shortName: true,
-          category: true,
-          subCategory: true,
-          unit: true,
-          frequency: true,
-          isKeyIndicator: true,
-          lastObservedAt: true,
-          source: { select: { shortName: true, tier: true } },
-        },
+      const indicators = await findCatalogue({
+        q: query.q,
+        category: query.category,
+        keyOnly: query.key === undefined ? undefined : query.key === 'true',
+        limit: query.limit,
       });
 
       return indicators.map((i) => ({
