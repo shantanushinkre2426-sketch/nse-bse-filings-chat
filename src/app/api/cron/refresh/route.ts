@@ -7,7 +7,9 @@ import { isDemoMode } from '@/server/data-source';
 import { assertTriggerAuthorised, errorResponse, json } from '@/server/api-helpers';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 300;
+// 60s is the ceiling on Vercel's Hobby plan. Raise it here and in
+// vercel.json together if you deploy on a plan that allows more.
+export const maxDuration = 60;
 
 const logger = log('cron:refresh');
 

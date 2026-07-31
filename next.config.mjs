@@ -1,8 +1,9 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  // Emits a self-contained server bundle for the Docker runtime layer.
-  output: process.env.NEXT_OUTPUT_STANDALONE === 'false' ? undefined : 'standalone',
+  // A self-contained server bundle for the Docker runtime layer. Vercel
+  // builds its own output format and must not get this.
+  output: process.env.VERCEL ? undefined : 'standalone',
   poweredByHeader: false,
   compress: true,
   experimental: {

@@ -2,31 +2,16 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "buildCommand": "bash scripts/vercel-build.sh",
-  "regions": [
-    "bom1"
-  ],
   "crons": [
     {
       "path": "/api/cron/refresh",
-      "schedule": "*/15 * * * *"
-    },
-    {
-      "path": "/api/ai/brief",
-      "schedule": "30 2 * * *"
+      "schedule": "0 1 * * *"
     }
   ],
   "functions": {
-    "src/app/api/cron/refresh/route.ts": {
-      "maxDuration": 300
-    },
-    "src/app/api/etl/run/route.ts": {
-      "maxDuration": 300
-    },
-    "src/app/api/ai/ask/route.ts": {
-      "maxDuration": 60
-    },
-    "src/app/api/ai/brief/route.ts": {
-      "maxDuration": 60
-    }
+    "src/app/api/cron/refresh/route.ts": { "maxDuration": 60 },
+    "src/app/api/etl/run/route.ts": { "maxDuration": 60 },
+    "src/app/api/ai/ask/route.ts": { "maxDuration": 60 },
+    "src/app/api/ai/brief/route.ts": { "maxDuration": 60 }
   }
 }

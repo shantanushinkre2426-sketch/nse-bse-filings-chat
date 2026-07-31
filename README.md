@@ -43,22 +43,36 @@ an AI layer grounded strictly on the terminal's own data.
 
 ## See it running
 
-**[▶ Deploy your own — one click](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fshantanushinkre2426-sketch%2Fnse-bse-filings-chat%2Ftree%2Fclaude%2Findia-macro-terminal-qlvk5c&project-name=india-macro-terminal&repository-name=india-macro-terminal&env=NEXTAUTH_SECRET&envDescription=Any%20random%20string%20—%20used%20to%20sign%20session%20cookies)**
+**[▶ Deploy it — one click](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fshantanushinkre2426-sketch%2Fnse-bse-filings-chat&project-name=india-macro-terminal&repository-name=india-macro-terminal&env=NEXTAUTH_SECRET&envDescription=Any%20random%20text%20at%20all%20%E2%80%94%20it%20signs%20the%20login%20cookie)**
 
-No database, no API keys, nothing to install. Vercel asks for one value
-(`NEXTAUTH_SECRET` — type any random string), builds it, and gives you a real
-`https://` URL that works on a phone.
+Nothing to install. No database. No API keys.
 
-Sign in with `analyst@indiamacro.dev` / `terminal`.
+1. Tap the button (sign in to Vercel with GitHub if it asks).
+2. It asks for **`NEXTAUTH_SECRET`** — type any random text, e.g. `macro-terminal-2026`. It only signs the login cookie.
+3. Tap **Deploy** and wait about two minutes.
+4. Open the URL it gives you and sign in:
 
-That deployment runs in **demo mode**: the full interface — all 16 sections,
-every chart, the analytics workbench — served from the bundled reference
-dataset held in memory. Add a `DATABASE_URL` later to turn on live ETL,
-accounts, alerts and revision history.
+   > **`analyst@indiamacro.dev`** / **`terminal`**
 
-> **`http://localhost:3000` below is not a link you can open.** `localhost`
-> means *your own computer*, so it only works after you have started the app
-> there yourself, following the steps in this section.
+That URL is a real `https://` address — it works on a phone, and you can share it.
+
+**If the button misbehaves**, do it manually — same result:
+go to **[vercel.com/new](https://vercel.com/new)** → *Import Git Repository* →
+pick **`nse-bse-filings-chat`** → add `NEXTAUTH_SECRET` → Deploy.
+
+### What that deployment is
+
+**Demo mode**: the complete interface — all 16 sections, every chart, the
+analytics workbench, the calendar — served from the bundled reference dataset
+held in memory. No database required.
+
+Alerts, pins, news and the live ETL need persistence, so they are switched off
+and say so rather than showing fake data. Add a `DATABASE_URL` environment
+variable later and they turn on.
+
+> **A note on `http://localhost:3000` further down this page.** That is not a
+> link you can open. `localhost` means *the device you are reading this on*, so
+> it only works after you have started the app on that same machine yourself.
 
 ---
 
