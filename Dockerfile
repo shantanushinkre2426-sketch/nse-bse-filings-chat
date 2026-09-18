@@ -22,6 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-cert
     && rm -rf /var/lib/apt/lists/*
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+RUN mkdir -p public
 ENV NEXT_TELEMETRY_DISABLED=1
 # `public/` is committed, but guarantee it exists: a missing COPY source is a
 # hard build failure, and this is exactly the kind of path that goes missing
